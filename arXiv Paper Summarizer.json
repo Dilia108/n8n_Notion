@@ -1,0 +1,265 @@
+{
+  "name": "arXiv Paper Summarizer",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "arxiv-summarizer",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -736,
+        -16
+      ],
+      "id": "a7ec83fc-0c8e-41c0-a675-bf068bd67896",
+      "name": "Webhook",
+      "webhookId": "d2af2307-bc24-448f-a92c-f025abf49a9f"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nconst url = $json.body.arxiv_url;\nconst paperId = url.split('/abs/')[1];\n\nreturn [{ json: { paper_id: paperId } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        -16
+      ],
+      "id": "fe766551-cbe1-458f-ac25-ab7e7c9588f3",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "url": "=https://arxiv.org/api/query?id_list={{ $json.paper_id }}&start=0&max_results=1",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-arxiv-bot/1.0 (student project)"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -304,
+        -16
+      ],
+      "id": "02529592-34fb-4ddd-94dd-dadfc64a5534",
+      "name": "HTTP Request",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const xmlData = $json.data;\n\n// Extract paper title (second <title> tag, skip the feed title)\nconst titleMatches = [...xmlData.matchAll(/<title>([^<]+)<\\/title>/g)];\nconst title = titleMatches.length > 1 ? titleMatches[1][1].trim() : 'Unknown Title';\n\n// Extract abstract/summary\nconst summaryMatch = xmlData.match(/<summary>([^<]+)<\\/summary>/);\nconst abstract = summaryMatch ? summaryMatch[1].trim() : 'No abstract available';\n\n// Extract authors\nconst authorMatches = xmlData.matchAll(/<name>([^<]+)<\\/name>/g);\nconst authors = [...authorMatches].map(m => m[1]).join(', ');\n\n// Extract category\nconst categoryMatch = xmlData.match(/term=\"([^\"]+)\"/);\nconst category = categoryMatch ? categoryMatch[1] : 'Other';\n\nreturn [{ json: {\n  title,\n  authors,\n  abstract,\n  category\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        -16
+      ],
+      "id": "d0d6d191-c8be-4520-b51d-2a5974f361c6",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "id"
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a research assistant. Summarize research papers in 2-3 sentences for non-experts."
+            },
+            {
+              "content": "=Summarize this research paper abstract: {{ $json.abstract }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 150,
+          "temperature": 0.7
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        48,
+        -16
+      ],
+      "id": "387f680f-4a48-4432-a836-372114b83190",
+      "name": "Message a model",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZyzLVEgnX6eZ3q1r",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"success\": true,\n  \"message\": \"Paper added successfully\",\n  \"title\": \"{{ $('Code in JavaScript1').item.json.title }}\",\n  \"notion_url\": \"{{ $json.url }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        544,
+        -16
+      ],
+      "id": "c79d0ca7-b72e-4c77-984a-24765bc989a5",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "7e6e7f1c-46c0-4aa6-938b-2732a7a79d80",
+          "mode": "list",
+          "cachedResultName": "Research Papers Table",
+          "cachedResultUrl": "https://www.notion.so/7e6e7f1c46c04aa6938b2732a7a79d80"
+        },
+        "title": "={{ $('Code in JavaScript1').item.json.title }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Authors|rich_text",
+              "textContent": "={{ $('Code in JavaScript1').item.json.authors }}"
+            },
+            {
+              "key": "arXiv URL|url",
+              "urlValue": "={{ $('Webhook').item.json.body.arxiv_url }}"
+            },
+            {
+              "key": "Category|select",
+              "selectValue": "={{ $('Code in JavaScript1').item.json.category }}"
+            },
+            {
+              "key": "Summary|rich_text",
+              "textContent": "={{ $json.output[0].content[0].text }}"
+            },
+            {
+              "key": "Date Added|date",
+              "date": "={{ $now }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        352,
+        -16
+      ],
+      "id": "ec93f452-28ca-4d85-9e7b-f9e9f73a41a8",
+      "name": "Create a database page",
+      "credentials": {
+        "notionApi": {
+          "id": "WKTWVuqz6Ibc3Pu8",
+          "name": "Notion account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Create a database page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a database page": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "77beeee6-175d-4ae6-acaf-49bab732baa5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "716580243aaf5a60c7089aee8815af3691e968aaf4719571800919c565bab42e"
+  },
+  "id": "ZfohjseWOUs85rZ0",
+  "tags": []
+}
